@@ -909,7 +909,7 @@ The root on one 16-thread prover, host load 135–155 (the release binary, then 
 | Proof | 27.9–33.1 s: PCS 17.0 s (Gemini 6.1, Shplonk 6.7, KZG 4.0), Oink 10.4 s, sumcheck 5.0 s |
 | Whole proof | 52.6–58.7 s |
 
-Construction is single-threaded: `bb gates` takes 32.7 s on one thread and 24.4 s on sixteen for the root (99% and 158% CPU), 1.5 s at either for `app_quote`.
+Construction is single-threaded: `bb gates` takes 32.7 s on one thread and 24.4 s on sixteen for the root (99% and 158% CPU), 1.5 s at either for `app_quote`. The root on more threads gains only on its proving share. Alternating 16, 32 and 48 threads twice, at load 88–159 (`bench/results/p230-root-threads.txt`), it took 49.7 and 61.0 s, 54.8 and 54.8 s, then 42.7 and 47.1 s.
 
 The 1,026-action batch (`AGG=chonk prove-bench 16 16 4 6 16`, 79 segments in two runs of 40 and 39, six provers of 16 threads, host load 120–230, 141.5 s wall):
 

@@ -1,0 +1,6 @@
+threads 16 load 107.13 root 49.7 s
+threads 32 load 88.08 root 54.8 s
+threads 48 load 113.68 root 42.7 s
+threads 16 load 106.62 root 61.0 s
+threads 32 load 149.33 root 54.8 s
+threads 48 load 158.92 root 47.1 s
