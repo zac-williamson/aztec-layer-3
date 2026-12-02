@@ -1,6 +1,6 @@
 # L3X: confidential order-book exchange rollup on Aztec
 
-Status: draft 0.16, 2026-11-25. Decisions D1–D13 are resolved (§16). Phase P0 (§15) is complete in this repository on Aztec 6.0.0, because the 6.1.0 toolchain is not yet published to the installer or npm; see `README.md`. P1, a single-market exchange, is built and passed its exit test on the public Aztec testnet (§15, P1 profile and Testnet run). P2 is in progress: multiple markets with mark, funding, fees and the protocol accounts (P2.1), liquidation with the insurance backstop (P2.2), session keys, GTT orders and forced requests (P2.3), refresh enforcement with the desert seniority rules (P2.4), receipts with accountability and client-proof actions (P2.5), client-proof withdrawals (P2.6), the client subtree with a P-256 client circuit (P2.7), order modification and transfers (P2.8), constant-time cancel-all (P2.9), dead-order removal with live-only ticks (P2.10), the risk sweep at refresh (P2.11), a WebAuthn passkey client circuit (P2.12), C1 custody over the D7 collateral token, amounts hidden and addresses public (P2.13), the token's bridge to L1 (P2.14), stop and take-profit triggers (P2.15), the print summary with bucketed volume and open interest (P2.16), key rotation by the account's owner (P2.17), fee tiers (P2.18), displayed orders (P2.19), stops that open a position (P2.20), resting reduce-only orders (P2.21), a master-key rotation (P2.22), the operator's cryptography in process (P2.23), the operator's sequencer with gateway threads, receipts and a journal (P2.24), and quote segments (P2.25), parallel batch proving (P2.26), a proving service that follows the journal (P2.27), Chonk batch aggregation with streamed proving (P2.28), and taker and short quote segments (P2.29), are built (§15, P2 profile). Before P0, only the proof-compression proof of concept in [`zac-williamson/rollup-on-aztec`](https://github.com/zac-williamson/rollup-on-aztec) existed (§3). Draft 0.4 records P0's findings: the merge tree and VK tree as built (§9), and a Mode R capacity well below the public-log cap (§9.5, M5). Draft 0.2 incorporated findings from an internal adversarial review; there has been no external review. Target: Aztec `v6.1.0` with its pinned Noir and Barretenberg. "L3X" is a working name. MUST, SHOULD and MAY are used as in RFC 2119. **[D#]** refers to a recorded decision (§16); **[M#]** marks a figure that depends on measurement (§14).
+Status: draft 0.17, 2026-12-02. Decisions D1–D13 are resolved (§16). Phase P0 (§15) is complete in this repository on Aztec 6.0.0, because the 6.1.0 toolchain is not yet published to the installer or npm; see `README.md`. P1, a single-market exchange, is built and passed its exit test on the public Aztec testnet (§15, P1 profile and Testnet run). P2 is in progress: multiple markets with mark, funding, fees and the protocol accounts (P2.1), liquidation with the insurance backstop (P2.2), session keys, GTT orders and forced requests (P2.3), refresh enforcement with the desert seniority rules (P2.4), receipts with accountability and client-proof actions (P2.5), client-proof withdrawals (P2.6), the client subtree with a P-256 client circuit (P2.7), order modification and transfers (P2.8), constant-time cancel-all (P2.9), dead-order removal with live-only ticks (P2.10), the risk sweep at refresh (P2.11), a WebAuthn passkey client circuit (P2.12), C1 custody over the D7 collateral token, amounts hidden and addresses public (P2.13), the token's bridge to L1 (P2.14), stop and take-profit triggers (P2.15), the print summary with bucketed volume and open interest (P2.16), key rotation by the account's owner (P2.17), fee tiers (P2.18), displayed orders (P2.19), stops that open a position (P2.20), resting reduce-only orders (P2.21), a master-key rotation (P2.22), the operator's cryptography in process (P2.23), the operator's sequencer with gateway threads, receipts and a journal (P2.24), and quote segments (P2.25), parallel batch proving (P2.26), a proving service that follows the journal (P2.27), Chonk batch aggregation with streamed proving (P2.28), taker and short quote segments (P2.29), and a profile of where proving time goes, with the core-prover speedup revised for circuit construction (P2.30), are built (§15, P2 profile). Before P0, only the proof-compression proof of concept in [`zac-williamson/rollup-on-aztec`](https://github.com/zac-williamson/rollup-on-aztec) existed (§3). Draft 0.4 records P0's findings: the merge tree and VK tree as built (§9), and a Mode R capacity well below the public-log cap (§9.5, M5). Draft 0.2 incorporated findings from an internal adversarial review; there has been no external review. Target: Aztec `v6.1.0` with its pinned Noir and Barretenberg. "L3X" is a working name. MUST, SHOULD and MAY are used as in RFC 2119. **[D#]** refers to a recorded decision (§16); **[M#]** marks a figure that depends on measurement (§14).
 
 ## 1. Purpose and scope
 
@@ -886,6 +886,64 @@ So a batch of 1,024 actions already proves within the target on this host's CPU 
 
 So a third less work on this mix. The same 20-actions-a-second journal replayed through the proving service (batches 2–5, 566–591 actions each, `TAKE=0|1 SHORT_QUOTES=0|1 prover.ts --agg chonk`): with P2.29 a batch is 66–67 segments (6 block, 20–24 quote of which 2–4 `seg_quote8`, 36–39 take) instead of 102–105 (6 block, 22–24 quote, 72–77 trade). The wall time to prove four batches was inconclusive, because the host's load moved between 80 and 235 during the four runs (253 and 392 s before, 393 and 254 s after). From the segment counts and the per-circuit costs above, a batch's work falls from about 286 to 207 prover-seconds (execution 121 → 84 s, six runs to four), about 28% less. On the 1,026-action batch above, whose takers are 6% of actions, the takers fill 16 `seg_take` instead of 32 `seg_trade`, and the budget becomes 34.4M gates of execution (61.4M as UltraHonk) and 12.4M of aggregation in two runs with no merge. Recomputed with taker segments, the speedup needed for 5,000 actions a second falls from 59× to 52× across 16 provers (from 940 to 834 CPU provers, 13× across 64); on a taker-heavy flow, by about a third.
 
+*Where a proof's time goes* (P2.30). bb v6.0.0 built from source (`bench/bb/build.sh`) with BB_BENCH scopes added and a hook that records each bbapi command's profile; the build writes the release binary's root VK byte for byte. `bench/split.py` sorts each command's time into circuit construction from ACIR (C, with bytecode loading), the trace (T, `ProverInstance`: wires, selectors, permutation and lookup polynomials) and proving proper (P: Oink, sumcheck, PCS, HyperNova folding, decider, ECCVM, Translator).
+
+The root is 2^23 because of lookup tables, not gates. Its full IPA verification computes `G_0 = Σ s_i·G_i` over the ECCVM's 2^15 SRS points with `fixed_batch_mul`: 8-bit plookup tables for 32,767 constant points, 256 rows each.
+
+| Root (`bb gates`, patched to print both) | Count |
+| --- | --- |
+| Gates | 6,361,504 |
+| of which the IPA's `s` vector (bigfield) and the 2^15-point MSM | 3,965,080 |
+| of which the IPA reduction (15 rounds) | 17,666 |
+| of which the two RollupHonk verifications | 679,256 and 744,632 |
+| Lookup-table rows | 8,388,352 (= 32,767 × 256) |
+
+bb reports the larger of the two as the circuit size. No table width brings the root inside 2^22, because its gates alone exceed 4.19M; narrower tables lower the rows and add gates. The batch tube (1,474,396 gates) and the merge (1,479,727) have no such tables.
+
+The root on one 16-thread prover, host load 135–155 (the release binary, then the instrumented one for the IPA split):
+
+| Phase | Time |
+| --- | --- |
+| Circuit construction | 15.7–17.8 s: the IPA verifier 11.8 s (MSM gates 4.4 s, the native Straus hints 1.4 s, scalar slices 0.6 s, tables 0.5 s, the bigfield `s` vector and conversions about 4.8 s), the two recursive verifiers 3.0 s |
+| Trace | 5.4 s, of which lookup read counts 2.7 s |
+| Proof | 27.9–33.1 s: PCS 17.0 s (Gemini 6.1, Shplonk 6.7, KZG 4.0), Oink 10.4 s, sumcheck 5.0 s |
+| Whole proof | 52.6–58.7 s |
+
+Construction is single-threaded: `bb gates` takes 32.7 s on one thread and 24.4 s on sixteen for the root (99% and 158% CPU), 1.5 s at either for `app_quote`.
+
+The 1,026-action batch (`AGG=chonk prove-bench 16 16 4 6 16`, 79 segments in two runs of 40 and 39, six provers of 16 threads, host load 120–230, 141.5 s wall):
+
+| Commands | Count | Wall | C | T | P | P share |
+| --- | --- | --- | --- | --- | --- | --- |
+| Chonk accumulation (apps and kernels) | 100 | 125.1 s | 29.2 s | 8.8 s | 87.2 s | 70% |
+| Loading each circuit into Chonk | 100 | 15.0 s | 15.0 s | — | — | 0% |
+| Root | 1 | 49.2 s | 16.2 s | 5.1 s | 27.9 s | 57% |
+| Batch tubes | 2 | 15.2 s | 4.8 s | 1.2 s | 9.1 s | 60% |
+| Chonk decider (ECCVM, Translator) | 2 | 4.2 s | 0.1 s | — | 4.2 s | 98% |
+| All | 210 | 208.9 s | 65.4 s | 15.1 s | 128.4 s | 61% |
+
+So a faster core prover shortens 61% of the batch's prover time, or 68% if the trace moves with it. The rest is single-threaded circuit construction, a third of the time, which bb rebuilds from ACIR for every proof, though the root's, the batch tube's and each app's circuit has the same structure in every batch.
+
+*Speedup needed, revised for construction* (`bench/lag_model.py`, the shares above). With S applied to proving proper only (to the trace as well in brackets), the streamed critical path after a batch closes:
+
+| Runs a batch | S = 1 | S = 2 | S = 5 | S = 10 | S = 50 | S = ∞ |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 78 s | 55 (51) s | 41 (35) s | 36 (30) s | 33 (26) s | 32 (25) s |
+| 3 | 86 s | 61 (57) s | 45 (39) s | 40 (33) s | 36 (29) s | 35 (28) s |
+| 15 | 103 s | 73 (68) s | 54 (47) s | 48 (40) s | 43 (34) s | 42 (33) s |
+| 741 (5,000 a second) | 154 s | 108 (102) s | 81 (70) s | 72 (60) s | 64 (51) s | 62 (49) s |
+
+The five-minute target holds at every S. Below about 30 s, the root's construction (18 s) is the floor. Throughput is the binding constraint. If construction runs on CPU cores beside the GPUs, and every proof's construction can overlap another's proving, the GPU work is 62% of the prover-seconds (68% with the trace). For 5,000 actions a second, sixteen provers then need S ≈ 33× (36× if they also build the trace) instead of 52×, and sixty-four need S ≈ 8–9× instead of 13×. Construction needs CPU cores in proportion to the rate:
+
+| Rate (actions/s) | 2 | 14 | 100 | 1,000 | 5,000 |
+| --- | --- | --- | --- | --- | --- |
+| Construction a 72-s batch | 28 core-s | 68 core-s | 395 core-s | 3,797 core-s | 18,909 core-s |
+| CPU cores | 0.4 | 0.9 | 5.5 | 53 | 263 |
+
+A CUDA prover therefore needs a faster or reusable circuit construction beside it. Without one, construction caps the gain on a batch's path at about 2.5× and costs about 260 cores at 5,000 actions a second; reusing the fixed circuits' structure (root, batch tube, kernels, apps), so that only witnesses are recomputed, removes most of both.
+
+Aztec's own rollup already closes the IPA claim of every transaction's Chonk proof. If the batch's segments were private functions folded into the settle transaction's own Chonk IVC, L3X would prove no batch tube and no root, and the path would be a run's tail plus Aztec's kernels and decider, about 15–20 s on this CPU. Aztec allows 16 pending private calls a transaction and folds them on one prover, so this would only suit low rates. It would also change settlement (§10, D10), so it is recorded here and not built.
+
 Measure before fixing circuit shapes (M1–M4 above are first P0 results):
 
 | # | Measurement |
@@ -1747,12 +1805,15 @@ Gate counts are for the P2.3 build. P2.3 added 27% to `seg_trade`: each action p
 
 **Tests** (P2.29): adversarial, 3 new `seg_take` cases and 2 `seg_quote8` cases (110 in all): a forged signature, a fill that skips the best ask, a withdrawal in a taker segment, a short quote that would fill, nine actions in eight slots; "another account's key" now signs with that key, so the account binding, not the signature, refuses it. Native runs with `seg_take` in place of most `seg_trade` segments, and alternates `seg_quote8` and `seg_quote` for short quote runs batch by batch; every other suite runs with both.
 
+**Where proving time goes** (P2.30, §14): bb v6.0.0 built from source with profiling (`bench/bb/`), a per-command split of every proof into circuit construction, trace and proving proper (`bench/split.py`), the root's gates against its lookup-table rows, and the lag model's speedup revised so that S applies only to proving proper (`lag_model.py`, `amdahl` inputs). `L3X_DUMP_WITNESS=<dir>` keeps each UltraHonk witness for the bb CLI. No circuit changed.
+
 **Next increments.** The operator's next steps are proving throughput and F1 latency (§14):
 
 1. Packing, now the largest lever: since P2.28 execution is 85% of proving. In sequence order, quotes, takers and blocks interleave, so at low rates segments are nearly empty. Options: maker-first ordering within an L3 block (cancels and resting orders before takers, as some exchanges do), which keeps receipts per action only if sequence numbers are reserved by class; a block folded into the segment after it; and time-only blocks dropped when no action falls between them.
 2. A cheaper taker slot still: `seg_take` (P2.29) pays for two fills and a resting walk in every slot; IOC orders that never rest, or orders that fill once, could take narrower slots.
-3. A root without the second IPA claim: bb's root-rollup verifier requires exactly two, so a batch of one run pays for a padding segment, and the root (2^23, three quarters IPA verification) is most of the remaining lag. A prover with more threads for the root alone (2^23 in 44–48 s on 32–128 threads against 66 s on 16).
-4. The settler: settling each proved batch on Aztec as the service proves it.
+3. The root, most of the remaining lag. Its 2^23 is the IPA verifier's lookup tables (8.39M rows), over 6.36M gates (P2.30). The constraint system leaves no cheaper root inside stock bb: no table width fits 2^22, the root-rollup verifier requires exactly two IPA claims, and bb refuses a circuit that verifies both Chonk and Honk proofs. A patched bb could let the root verify a run's Chonk proof directly. That would drop the batch tube from the path, about 8 s, but would mean carrying a fork of bb. Prover-side changes to bb that keep the circuit could parallelize the native Straus hints (1.4 s) and cache the constant SRS tables (0.5 s). A prover with more threads for the root alone: 2^23 in 44–48 s on 32–128 threads, against 66 s on 16.
+4. Circuit construction, for a GPU prover (P2.30). bb rebuilds every circuit from ACIR, single-threaded, for every proof: a third of a batch's prover time, and 18 s of the root's. Reusing each fixed circuit's structure and recomputing only its witness, or building circuits faster, sets both the lag floor under a fast prover and the CPU cores it needs (about 260 at 5,000 actions a second).
+5. The settler: settling each proved batch on Aztec as the service proves it.
 
 v1 scope (§1, §7, §8) not yet built, each with a policy choice to settle first:
 

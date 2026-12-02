@@ -2,6 +2,7 @@
 // proofs, the Chonk IVC and the tube; an X-segment directly. Adjacent nodes are merged until two
 // remain, and the root verifies those two and binds the batch header. Returns what Bridge.settle
 // needs, plus timings.
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { cpus } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
@@ -251,6 +252,12 @@ export class Prover {
     }
     const settings = SETTINGS[target];
     const verificationKey = this.vks.get(pkg)!;
+    // L3X_DUMP_WITNESS=<dir> keeps each UltraHonk witness (gzipped, as the bb CLI reads it) for profiling.
+    const dump = process.env.L3X_DUMP_WITNESS;
+    if (dump) {
+      mkdirSync(dump, { recursive: true });
+      writeFileSync(join(dump, `${pkg}.gz`), witness);
+    }
     const [r, ms] = await timed(() =>
       this.api.circuitProve({ witness: new Uint8Array(gunzipSync(witness)), circuit: { name: pkg, bytecode: this.bytecodes.get(pkg)!, verificationKey }, settings }),
     );

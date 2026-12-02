@@ -7,7 +7,9 @@ prover, and gate counts from bb. Outputs, as Markdown tables:
 1. the constraint budget of a 1,024-action batch, merge tree versus Chonk runs;
 2. the critical path after a batch closes, by run size, with enough provers;
 3. the speedup S of the core prover needed for an F1 lag under 5 minutes at a sustained rate,
-   for a pool of N provers.
+   for a pool of N provers;
+4. (P2.30) the same with S applied only to the share of each step that is proving: circuit
+   construction stays on single CPU cores, so it sets a floor on the path and a core count.
 
 Usage: python3 bench/lag_model.py bench/results/model-inputs.json
 """
@@ -133,7 +135,50 @@ def speedup_table():
     print()
 
 
+def amdahl_table():
+    """S applied to proving proper (P), optionally the trace (T); construction (C) stays on one CPU core a proof."""
+    A = P.get("amdahl")
+    if not A:
+        return
+    n1024 = sum(MIX.values())
+    seg_per_action = n1024 / P["actions_1024"]
+    period = P["batch_period_s"]
+
+    def part(step: str, seconds: float, S: float, gpu_trace: bool) -> float:
+        a = A[step]
+        fast = a["P"] + (a["T"] if gpu_trace else 0.0)
+        return seconds * ((1.0 - fast) + fast / S)
+
+    def path(S: float, runs: int, gpu_trace: bool) -> float:
+        tail = T["stream_finish"] - T["decider"]
+        return (part("acc", tail, S, gpu_trace) + part("decider", T["decider"], S, gpu_trace) + part("btube", T["btube"], S, gpu_trace)
+                + merge_levels(runs) * part("merge", T["merge"], S, gpu_trace) + part("root", T["root"], S, gpu_trace))
+
+    acc_per_seg = sum(T[f"acc_{k}"] * v for k, v in MIX.items()) / n1024 + T["acc_bk_inner"] / APPS_PER_KERNEL
+    print("Streamed critical path after the close, by core-prover speedup S (S applies to proving proper; "
+          "with the trace too in brackets):\n")
+    Ss = [1, 2, 5, 10, 50, 1e9]
+    print("| Runs | " + " | ".join("S = ∞" if s > 1e6 else f"S = {s:g}" for s in Ss) + " |")
+    print("| --- | " + " | ".join("---" for _ in Ss) + " |")
+    for runs in (1, 3, 15, 149, 741):
+        print(f"| {runs} | " + " | ".join(f"{path(s, runs, False):.0f} s ({path(s, runs, True):.0f} s)" for s in Ss) + " |")
+    print()
+    print("CPU cores for circuit construction alone (single-threaded, any S), a batch every "
+          f"{period:.0f} s:\n")
+    print("| Rate (actions/s) | Construction a batch | Cores |")
+    print("| --- | --- | --- |")
+    for r in P["rates"]:
+        a = r * period
+        segs = a * seg_per_action
+        runs = max(1, math.ceil(segs / MAX_APPS))
+        c = (segs * acc_per_seg * A["acc"]["C"] + runs * (T["acc_bk_init"] + T["acc_tail_hiding"]) * A["acc"]["C"]
+             + runs * T["btube"] * A["btube"]["C"] + max(0, runs - 2) * T["merge"] * A["merge"]["C"] + T["root"] * A["root"]["C"])
+        print(f"| {r:,} | {c:,.0f} core-s | {c / period:,.1f} |")
+    print()
+
+
 if __name__ == "__main__":
     gates_table()
     lag_table()
     speedup_table()
+    amdahl_table()

@@ -1,0 +1,154 @@
+diff --git a/barretenberg/cpp/src/barretenberg/bbapi/bbapi_ultra_honk.cpp b/barretenberg/cpp/src/barretenberg/bbapi/bbapi_ultra_honk.cpp
+index 28dcab4..7685e90 100644
+--- a/barretenberg/cpp/src/barretenberg/bbapi/bbapi_ultra_honk.cpp
++++ b/barretenberg/cpp/src/barretenberg/bbapi/bbapi_ultra_honk.cpp
+@@ -192,6 +192,7 @@ CircuitStats::Response _stats(std::vector<uint8_t>&& bytecode, bool include_gate
+     builder.finalize_circuit();
+ 
+     response.num_gates = static_cast<uint32_t>(builder.get_finalized_total_circuit_size());
++    info("L3X circuit stats: gates ", builder.get_num_finalized_gates_inefficient(), ", lookup table rows ", builder.get_tables_size());
+     response.num_gates_dyadic = static_cast<uint32_t>(builder.get_circuit_subgroup_size(response.num_gates));
+     // note: will be empty if collect_gates_per_opcode is false
+     response.gates_per_opcode =
+diff --git a/barretenberg/cpp/src/barretenberg/bbapi/c_bind.cpp b/barretenberg/cpp/src/barretenberg/bbapi/c_bind.cpp
+index 7c365db..511f5f2 100644
+--- a/barretenberg/cpp/src/barretenberg/bbapi/c_bind.cpp
++++ b/barretenberg/cpp/src/barretenberg/bbapi/c_bind.cpp
+@@ -3,7 +3,13 @@
+ #include "barretenberg/bbapi/bbapi_shared.hpp"
+ #include "barretenberg/common/throw_or_abort.hpp"
+ #include "barretenberg/serialize/msgpack_impl.hpp"
++#include "barretenberg/common/bb_bench.hpp"
++#include <chrono>
++#include <cstdlib>
+ #include <exception>
++#include <fstream>
++#include <string>
++#include <unistd.h>
+ 
+ namespace bb::bbapi {
+ 
+@@ -34,8 +40,22 @@ CommandResponse bbapi(Command&& command)
+ #ifndef BB_NO_EXCEPTIONS
+     try {
+ #endif
+-        // Execute the command using the global request and return the response
+-        return execute(global_request, std::move(command));
++        // L3X profiling hook: with L3X_BENCH_DIR set, every command's BB_BENCH tree is appended to
++        // <dir>/bench-<pid>.txt (with its wall time), then the counters are cleared.
++        static const char* l3x_bench_dir = std::getenv("L3X_BENCH_DIR");
++        if (l3x_bench_dir == nullptr) {
++            return execute(global_request, std::move(command));
++        }
++        bb::detail::use_bb_bench = true;
++        const std::string name(command.get_type_name());
++        const auto t0 = std::chrono::steady_clock::now();
++        CommandResponse response = execute(global_request, std::move(command));
++        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
++        std::ofstream file(std::string(l3x_bench_dir) + "/bench-" + std::to_string(getpid()) + ".txt", std::ios::app);
++        file << "=== " << name << " " << ms << " ms\n";
++        bb::detail::GLOBAL_BENCH_STATS.print_aggregate_counts_hierarchical(file);
++        bb::detail::GLOBAL_BENCH_STATS.clear();
++        return response;
+ #ifndef BB_NO_EXCEPTIONS
+     } catch (const std::exception& e) {
+         return ErrorResponse{ .message = e.what() };
+diff --git a/barretenberg/cpp/src/barretenberg/commitment_schemes/ipa/ipa.hpp b/barretenberg/cpp/src/barretenberg/commitment_schemes/ipa/ipa.hpp
+index 464e4aa..c5574a2 100644
+--- a/barretenberg/cpp/src/barretenberg/commitment_schemes/ipa/ipa.hpp
++++ b/barretenberg/cpp/src/barretenberg/commitment_schemes/ipa/ipa.hpp
+@@ -805,8 +805,12 @@ template <typename Curve_, size_t log_poly_length = CONST_ECCVM_LOG_N> class IPA
+                            ", have " + std::to_string(srs_elements.size()) + ")");
+         }
+ 
++        BB_BENCH_NAME("IPA::full_verify_recursive");
++        auto* l3x_builder = opening_claim.opening_pair.challenge.get_context();
++        const size_t l3x_gates0 = l3x_builder ? l3x_builder->num_gates() : 0;
+         add_claim_to_hash_buffer(opening_claim, transcript);
+         VerifierAccumulator verifier_accumulator = reduce_verify_internal_recursive(opening_claim, transcript);
++        const size_t l3x_gates1 = l3x_builder ? l3x_builder->num_gates() : 0;
+         auto round_challenges_inv = verifier_accumulator.u_challenges_inv;
+         auto claimed_G_zero = verifier_accumulator.comm;
+ 
+@@ -855,6 +859,10 @@ template <typename Curve_, size_t log_poly_length = CONST_ECCVM_LOG_N> class IPA
+         // check the computed G_zero and the claimed G_zero are the same.
+         // The circuit constraint enforces correctness; mismatched witnesses will produce an unsatisfiable circuit.
+         claimed_G_zero.assert_equal(computed_G_zero, "G_zero doesn't match received G_zero.");
++        if (l3x_builder) {
++            info("L3X IPA full verify: reduce ", l3x_gates1 - l3x_gates0, " gates, s_vec + G_zero MSM ",
++                 l3x_builder->num_gates() - l3x_gates1, " gates");
++        }
+ 
+         bool running_truth_value = verifier_accumulator.running_truth_value;
+         return running_truth_value;
+diff --git a/barretenberg/cpp/src/barretenberg/stdlib/primitives/group/cycle_group.cpp b/barretenberg/cpp/src/barretenberg/stdlib/primitives/group/cycle_group.cpp
+index 75ddb1d..8a783d0 100644
+--- a/barretenberg/cpp/src/barretenberg/stdlib/primitives/group/cycle_group.cpp
++++ b/barretenberg/cpp/src/barretenberg/stdlib/primitives/group/cycle_group.cpp
+@@ -7,6 +7,7 @@
+ #include "../field/field.hpp"
+ #include "../field/field_utils.hpp"
+ #include "barretenberg/common/assert.hpp"
++#include "barretenberg/common/bb_bench.hpp"
+ #include "barretenberg/common/thread.hpp"
+ #include "barretenberg/common/zip_view.hpp"
+ #include "barretenberg/ecc/curves/grumpkin/grumpkin.hpp"
+@@ -1030,23 +1031,32 @@ typename cycle_group<Builder>::batch_mul_internal_output cycle_group<Builder>::_
+ 
+     // Decompose each scalar into table_bits-bit slices (also enforces range constraints)
+     std::vector<straus_scalar_slices> scalar_slices;
+-    scalar_slices.reserve(num_points);
+-    for (const auto& scalar : scalars) {
+-        scalar_slices.emplace_back(context, scalar, table_bits);
++    {
++        BB_BENCH_NAME("fixed_batch_mul::scalar_slices");
++        scalar_slices.reserve(num_points);
++        for (const auto& scalar : scalars) {
++            scalar_slices.emplace_back(context, scalar, table_bits);
++        }
+     }
+ 
+     // Create plookup tables for each constant base point (zero gate cost).
+     // Phase 1 (parallel): compute native table entries and BasicTable column data — no builder access.
+     // Phase 2 (serial):   register each BasicTable with the builder (builder is not thread-safe).
+     std::vector<typename straus_plookup_table::PrecomputedData> precomputed_tables(num_points);
+-    parallel_for(num_points, [&](size_t i) {
+-        precomputed_tables[i] =
+-            straus_plookup_table::build_precomputed_data(base_points[i], offset_generators[i + 1], table_bits);
+-    });
++    {
++        BB_BENCH_NAME("fixed_batch_mul::tables_precompute");
++        parallel_for(num_points, [&](size_t i) {
++            precomputed_tables[i] =
++                straus_plookup_table::build_precomputed_data(base_points[i], offset_generators[i + 1], table_bits);
++        });
++    }
+     std::vector<straus_plookup_table> point_tables;
+-    point_tables.reserve(num_points);
+-    for (size_t i = 0; i < num_points; ++i) {
+-        point_tables.emplace_back(context, std::move(precomputed_tables[i]));
++    {
++        BB_BENCH_NAME("fixed_batch_mul::tables_register");
++        point_tables.reserve(num_points);
++        for (size_t i = 0; i < num_points; ++i) {
++            point_tables.emplace_back(context, std::move(precomputed_tables[i]));
++        }
+     }
+ 
+     // Compute all intermediate points natively for use as hints in the in-circuit Straus algorithm.
+@@ -1056,6 +1066,7 @@ typename cycle_group<Builder>::batch_mul_internal_output cycle_group<Builder>::_
+     std::vector<Element> operation_transcript;
+     Element offset_generator_accumulator = offset_generators[0];
+     {
++        BB_BENCH_NAME("fixed_batch_mul::native_straus");
+         // Perform Straus algorithm natively
+         Element accumulator = offset_generators[0];
+         for (size_t i = 0; i < num_rounds; ++i) {
+@@ -1077,6 +1088,7 @@ typename cycle_group<Builder>::batch_mul_internal_output cycle_group<Builder>::_
+     }
+ 
+     // Batch-normalize all hint points
++    BB_BENCH_NAME("fixed_batch_mul::normalize_and_gates");
+     Element::batch_normalize(operation_transcript.data(), operation_transcript.size());
+     std::vector<AffineElement> operation_hints;
+     operation_hints.reserve(operation_transcript.size());

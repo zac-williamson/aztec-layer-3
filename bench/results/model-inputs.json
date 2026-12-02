@@ -57,5 +57,33 @@
     6,
     16,
     64
-  ]
+  ],
+  "amdahl": {
+    "_source": "P2.30, zac-box 2026-12-02, host load 120-230: bb v6.0.0 built from source with the L3X_BENCH_DIR hook (bench/bb/), prove-bench 16 16 4 6 16 AGG=chonk (1,026 actions, 79 segments, 2 runs, 6 provers of 16 threads), split by bench/split.py. Shares of each step's wall time: P = proving proper (Oink, sumcheck, PCS, folding, decider, ECCVM, Translator), T = trace (ProverInstance), C = circuit construction from ACIR plus bytecode loading (single-threaded: 99-158% CPU at 1 or 16 threads).",
+    "acc": {
+      "P": 0.62,
+      "T": 0.06,
+      "C": 0.32
+    },
+    "btube": {
+      "P": 0.6,
+      "T": 0.08,
+      "C": 0.32
+    },
+    "merge": {
+      "P": 0.6,
+      "T": 0.08,
+      "C": 0.32
+    },
+    "root": {
+      "P": 0.57,
+      "T": 0.1,
+      "C": 0.33
+    },
+    "decider": {
+      "P": 0.98,
+      "T": 0.0,
+      "C": 0.02
+    }
+  }
 }

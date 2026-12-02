@@ -1,0 +1,9 @@
+command                     n   wall s       C       T       P      V  P share
+ChonkAccumulate           100   125.10   29.15    8.80   87.15   0.00    70%
+CircuitProve large          1    49.22   16.24    5.05   27.93   0.00    57%
+CircuitProve medium         2    15.19    4.84    1.20    9.14   0.00    60%
+ChonkLoad                 100    15.02   15.02    0.00    0.00   0.00     0%
+ChonkProve                  2     4.24    0.09    0.00    4.15   0.00    98%
+CircuitVerify               3     0.06    0.06    0.00    0.00   0.00     0%
+ChonkStart                  2     0.01    0.01    0.00    0.00   0.00     0%
+total                     210   208.85   65.42   15.06  128.37   0.00    61%

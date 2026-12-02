@@ -42,6 +42,7 @@ A confidential order-book exchange rollup on Aztec. [`SPEC.md`](SPEC.md) is the 
 - **P2.20**: stops that open a position. A trigger may be an entry stop: it fires as an IOC order for its full size, and only if its owner can then cover initial margin; otherwise the firing is consumed without effect.
 - **P2.21**: resting reduce-only orders. A reduce-only order may rest; it holds no open lots, and when it executes it fills at most its owner's remaining position, with the rest trimmed.
 - **P2.22**: a rotation signed by the master key. `SetMasterAuth` replaces an account's master authorization and republishes the account in full; the owner's rekey stays the path for lost keys and new encryption keys.
+- **P2.30**: where proving time goes. With bb v6.0.0 built from source and profiled per command, a 1,026-action batch spends 61% of its prover time proving and a third rebuilding circuits from ACIR on one core. The root is 2^23 because of the IPA verifier's lookup tables (8.39M rows over 6.36M gates). So a faster core prover alone cannot take the streamed lag below about 32 s, the root's construction. For 5,000 actions a second, sixteen GPU provers would need about 33–36× the speed of a 16-thread CPU prover on proving alone, plus about 260 CPU cores for construction (SPEC.md §14).
 - **P2.29**: taker and short quote segments. `seg_take` proves four orders that fill for the gates `seg_trade` spent on two, whose every slot also paid for cancellations, triggers, transfers, withdrawals and keys; `seg_quote8` proves a short run of quotes, as interleaving makes them at moderate rates, at about a quarter of `seg_quote`'s cost.
 - **P2.28**: Chonk batch aggregation. Segments are proved as Mega apps and folded five at a time by batch kernels (HyperNova with Goblin), about 11k gates a folded proof instead of 740k in a merge, and the proving service folds a batch's segments while it is still open. With two fixes to how proofs were produced (bb.js recomputed every VK; witnesses executed one at a time), a 1,026-action batch proves in 132 s on six provers instead of 286 s, with a fifth of the prover work, and end to end at 2 actions a second batches are proved 78 s after they close instead of 14 minutes. SPEC.md §14 has the constraint budget of a 1,024-action batch and the core-prover speedup the 5,000-actions-a-second target needs (59× across 16 provers).
 - **P2.27**: a proving service. It follows the operator's journal, replays it, and proves each batch as the journal closes it. End to end on a loaded shared host at 2 actions a second, batches proved 14 minutes after they closed: proving, not sequencing, is what bounds sustained throughput (SPEC.md §14).
@@ -88,7 +89,7 @@ Toolchain: Aztec **6.0.0** (`.aztecrc`), installed with `aztec-up`, with its bun
 | `contracts/ctoken` | `ConfidentialToken`, the D7 collateral token: public balances and hidden-amount credits, with every payment's parties public; TXE tests |
 | `contracts/ctbridge` | `ConfidentialTokenBridge`, the token's minter and the L2 half of its bridge to L1 (Aztec's `TokenPortal` is the L1 half); TXE tests |
 | `scripts/src` | `build.ts`, `prove.ts`, `vk_substitution.ts`, `m1.ts`, `pipeline.ts` (the batch prover: merge tree, Chonk runs, streamed runs) and `exec_pool.ts` (witness execution on worker threads) |
-| `bench` | Prover throughput by circuit size and thread count (`throughput.sh` over generated Poseidon2 circuits), results, and `lag_model.py` (constraint budget, critical path, required speedup) |
+| `bench` | Prover throughput by circuit size and thread count (`throughput.sh` over generated Poseidon2 circuits), results, `lag_model.py` (constraint budget, critical path, required speedup, its share that a faster prover shortens), `bb/` (bb v6.0.0 from source with profiling) and `split.py` (each proof's construction, trace and proving time) |
 | `scripts/src/exchange` | Engine (mirrors the circuits and builds witnesses), trees, Grumpkin Schnorr, DA decoding, exit client, and the exchange tests |
 | `scripts/src/operator` | The operator node: gateway threads (`gateway.ts`), the sequencer and journal (`sequencer.ts`), the server (`server.ts`), the wire format, the load generator (`load.ts`), journal replay into the witness builder (`replay.ts`), and the end-to-end operator check |
 | `scripts/src/perf` | Measurements: the addon's checks and timings, and the primitives' costs through each bb.js backend |
@@ -217,6 +218,14 @@ python3 bench/lag_model.py bench/results/model-inputs.json
 The first measures bb's UltraHonk prover on generated circuits of 2^k gates at each thread count, with the host load; the second prints the constraint budget of a 1,024-action batch, its critical path and the core-prover speedup an F1 lag under five minutes needs (SPEC.md §14).
 
 ```bash
+bench/bb/build.sh ~/bb6
+BB_BINARY_PATH=~/bb6/barretenberg/cpp/build/bin/bb L3X_BENCH_DIR=/tmp/prof AGG=chonk npm run prove-bench -- 16 16 4 6 16
+python3 bench/split.py /tmp/prof/bench-*.txt
+```
+
+This builds bb v6.0.0 from source with profiling hooks (it writes the same VKs as the release), proves a batch with it, and splits every bb command's time into circuit construction, trace and proving proper (SPEC.md §14, P2.30).
+
+```bash
 npm run adversarial
 ```
 
@@ -339,7 +348,8 @@ P0 is complete, P1 is complete, and P2 is in progress (SPEC.md §15 has the prof
 | P2.29: taker segments | `seg_take`: four PlaceOrder slots, `seg_trade`'s placement only, same witness; the engine routes orders that fill or never rest to it; one signature check per `seg_trade` slot. Taker-heavy batch (298 actions): 335 → 209 prover-seconds; a 20-actions-a-second batch: 104 → 67 segments, about 28% less work (SPEC.md §14). |
 | P2.29: short quote runs | `seg_quote8` (Mega 163,583 gates against 590,719) for quote runs of at most eight. |
 | P2.29: tests | Adversarial: 3 `seg_take` and 2 `seg_quote8` cases (110 in all); native alternates `seg_quote8` and `seg_quote`; every suite passes. |
-| P2: next | Proving throughput and lag: packing (maker-first ordering within a block, blocks folded into segments), a taker segment, wider merges or larger leaves, and the settler; from P3, ADL ranking. A testnet load test and an external audit remain P2's exit criteria. |
+| P2.30: proving profile | bb v6.0.0 from source with BB_BENCH scopes and a per-command profile hook (`bench/bb/`); `bench/split.py`; `L3X_DUMP_WITNESS`. Root: 6.36M gates, 8.39M lookup-table rows; 52.6–58.7 s, of which 16–18 s is construction. 1,026-action batch: proving proper is 61% of bb's time and single-threaded construction 31%. Speedup for 5,000 actions/s, 16 GPU provers: about 33–36× on proving alone, plus about 260 cores for construction; streamed-path floor at any S about 32 s (SPEC.md §14). No circuit changed. |
+| P2: next | Proving throughput and lag: packing (maker-first ordering within a block, blocks folded into segments), circuit construction that a GPU prover can keep up with (reuse each fixed circuit's structure), the root, and the settler; from P3, ADL ranking. A testnet load test and an external audit remain P2's exit criteria. |
 
 ## Caveats
 

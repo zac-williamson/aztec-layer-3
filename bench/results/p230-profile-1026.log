@@ -1,0 +1,10 @@
+[prove-bench] 1026 signed actions in 79 segments (16 seg_block, 31 seg_quote, 16 seg_quote8, 16 seg_take), witnesses in 3.3 s; 1566 DA fields
+[prove-bench]   chonk run: 40 apps (+0 pads), 10 kernels: accumulation 73.7 s, decider 2.2 s, finish 79.6 s from the last segment, batch tube 7.6 s
+[prove-bench]   chonk run: 39 apps (+1 pads), 10 kernels: accumulation 74.1 s, decider 2.0 s, finish 84.4 s from the last segment, batch tube 7.7 s
+  root: witness 0.0 s, proof 49.3 s, check 0.0 s
+[prove-bench]   79 segments in 2 runs, 0 merges and the root on 6 provers in 141.5 s (root 49.3 s)
+[prove-bench] accumulation per circuit: app_block 16 × 1.02 s, app_quote 31 × 2.93 s, app_quote8 16 × 0.77 s, app_take 16 × 1.14 s, bk_init 2 × 0.39 s, bk_inner 14 × 0.45 s, bk_tail 2 × 1.31 s, bk_hiding 2 × 0.04 s, app_pad 1 × 0.29 s
+[prove-bench] proofs: seg_quote none, seg_trade none, seg_block none, chonk runs 2 × 76.0 s, batch tubes 2 × 7.7 s, merges none, root 49.3 s
+[prove-bench] aggregation chonk (runs of ≤ 45), shape root(chonk(40), chonk(39)); host load 227 → 121
+[prove-bench] wall 141.5 s on 6 provers × 16 threads; one prover would take 217 s (1.5× faster)
+[prove-bench] 7.2 signed actions proved a second of wall time; 4.74 a second of one prover's time
